@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Mac runner (pick another if GitHub says capacity is constrained)"
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-14, macos-13]
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -11,7 +17,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
 
     steps:
