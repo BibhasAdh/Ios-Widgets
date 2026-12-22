@@ -85,16 +85,27 @@ jobs:
             # Rename exported files to their readable names using the manifest.
             if [ -f build/screenshots/manifest.json ]; then
               python3 - <<'PY'
-          import json, os
+          import json, os, re
           base = "build/screenshots"
           manifest = json.load(open(os.path.join(base, "manifest.json")))
+          keep = set()
           for test in manifest:
               for a in test.get("attachments", []):
                   src = os.path.join(base, a["exportedFileName"])
-                  name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
-                  dst = os.path.join(base, name if name.endswith(".png") else name + ".png")
-                  if os.path.exists(src) and not os.path.exists(dst):
-                      os.rename(src, dst)
+                  name = a.get("suggestedHumanReadableName") or ""
+                  # Our screenshots are named like "01-sunset-small-0"; Xcode adds a
+                  # suffix such as "_0_<UUID>.png". Everything else (screen
+                  # recordings, UI snapshots, synthesized events) is dropped.
+                  m = re.match(r"^(\d{2}-[A-Za-z0-9-]+?)(_\d+_[0-9A-F-]+)?(\.png)?$", name)
+                  if not m or not os.path.exists(src):
+                      continue
+                  dst = os.path.join(base, m.group(1) + ".png")
+                  os.rename(src, dst)
+                  keep.add(os.path.basename(dst))
+          for f in os.listdir(base):
+              if f not in keep:
+                  os.remove(os.path.join(base, f))
+          print(f"Kept {len(keep)} screenshots")
           PY
             fi
           fi

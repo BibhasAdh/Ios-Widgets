@@ -1,42 +1,58 @@
 import SwiftUI
 import WidgetKit
 
+enum GallerySize: String, CaseIterable, Identifiable {
+    case small, medium, large
+
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+
+    var family: WidgetFamily {
+        switch self {
+        case .small: return .systemSmall
+        case .medium: return .systemMedium
+        case .large: return .systemLarge
+        }
+    }
+}
+
 struct GalleryView: View {
     @Environment(ThemeLibrary.self) private var library
-    @State private var selectedThemeID: String = ThemePresets.default.id
+    // Launch arguments (-galleryTheme midnight -gallerySize large) set the starting
+    // state; the UI screenshot test uses them.
+    @State private var selectedThemeID: String =
+        UserDefaults.standard.string(forKey: "galleryTheme") ?? ThemePresets.default.id
+    @State private var size: GallerySize =
+        GallerySize(rawValue: UserDefaults.standard.string(forKey: "gallerySize") ?? "") ?? .small
     @State private var showHelp = false
 
     private var theme: Theme {
         library.themes.first { $0.id == selectedThemeID } ?? ThemePresets.default
     }
 
+    private var items: [WidgetCatalogItem] {
+        WidgetCatalog.items.filter { $0.families.contains(size.family) }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 20) {
                     ThemeChipRow(themes: library.themes, selectedID: $selectedThemeID)
 
-                    ForEach(WidgetCatalog.items) { item in
-                        VStack(alignment: .leading, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name).font(.title3.bold())
-                                Text(item.summary).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(alignment: .top, spacing: 16) {
-                                    ForEach(item.families, id: \.self) { family in
-                                        WidgetPreview(family: family) {
-                                            item.make(family, theme)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal)
-                                .padding(.vertical, 12)
-                            }
+                    Picker("Size", selection: $size) {
+                        ForEach(GallerySize.allCases) { size in
+                            Text(size.label).tag(size)
                         }
-                        .accessibilityIdentifier("gallery-\(item.id)")
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("gallery-size")
+
+                    if size == .small {
+                        smallGrid
+                    } else {
+                        wideList
                     }
                 }
                 .padding(.vertical)
@@ -57,6 +73,48 @@ struct GalleryView: View {
             .onAppear { library.reload() }
         }
     }
+
+    private var smallGrid: some View {
+        LazyVGrid(columns: [GridItem(.fixed(158), spacing: 18), GridItem(.fixed(158))], spacing: 22) {
+            ForEach(items) { item in
+                VStack(alignment: .leading, spacing: 8) {
+                    WidgetPreview(family: .systemSmall) {
+                        item.make(.systemSmall, theme)
+                    }
+                    Text(item.name)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.leading, 4)
+                }
+                .accessibilityIdentifier("gallery-\(item.id)")
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var wideList: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            ForEach(items) { item in
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).font(.title3.bold())
+                        Text(item.summary).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    WidgetPreview(family: size.family) {
+                        item.make(size.family, theme)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal)
+                .accessibilityIdentifier("gallery-\(item.id)")
+            }
+            if size == .large {
+                Text("Countdown, Note, Word and Battery come in Small and Medium.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            }
+        }
+    }
 }
 
 struct ThemeChipRow: View {
@@ -64,35 +122,39 @@ struct ThemeChipRow: View {
     @Binding var selectedID: String
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(themes) { theme in
-                    Button {
-                        withAnimation(.snappy) { selectedID = theme.id }
-                    } label: {
-                        HStack(spacing: 8) {
-                            ThemeBackgroundView(theme: theme)
-                                .frame(width: 22, height: 22)
-                                .clipShape(Circle())
-                                .overlay(Circle().stroke(.white.opacity(0.6), lineWidth: 1))
-                            Text(theme.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(themes) { theme in
+                        Button {
+                            withAnimation(.snappy) { selectedID = theme.id }
+                        } label: {
+                            HStack(spacing: 8) {
+                                ThemeBackgroundView(theme: theme)
+                                    .frame(width: 22, height: 22)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(.white.opacity(0.6), lineWidth: 1))
+                                Text(theme.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                            }
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 12)
+                            .background(
+                                Capsule().fill(selectedID == theme.id ? Color.accentColor.opacity(0.18) : Color(.secondarySystemGroupedBackground))
+                            )
+                            .overlay(
+                                Capsule().stroke(selectedID == theme.id ? Color.accentColor : .clear, lineWidth: 2)
+                            )
                         }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 12)
-                        .background(
-                            Capsule().fill(selectedID == theme.id ? Color.accentColor.opacity(0.18) : Color(.secondarySystemGroupedBackground))
-                        )
-                        .overlay(
-                            Capsule().stroke(selectedID == theme.id ? Color.accentColor : .clear, lineWidth: 2)
-                        )
+                        .buttonStyle(.plain)
+                        .id(theme.id)
+                        .accessibilityIdentifier("theme-chip-\(theme.id)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("theme-chip-\(theme.id)")
                 }
+                .padding(.horizontal)
             }
-            .padding(.horizontal)
+            .onAppear { proxy.scrollTo(selectedID, anchor: .center) }
         }
     }
 }
