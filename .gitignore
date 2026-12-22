@@ -5,6 +5,15 @@ App/WidgetStudio.entitlements
 WidgetsExtension/Info.plist
 WidgetsExtension/WidgetStudioWidgets.entitlements
 
+# Signing material: NEVER commit (private key, certificates, profiles)
+scripts/signing/out/
+*.p12
+*.pfx
+*.cer
+*.csr
+*.mobileprovision
+*.base64.txt
+
 # Build output
 build/
 DerivedData/

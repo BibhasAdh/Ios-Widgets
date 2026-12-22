@@ -13,8 +13,9 @@ settings:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
-    # CI builds for the simulator only, which needs no Apple account:
-    # sign ad hoc ("-"). Device/TestFlight signing is added later in release.yml.
+    # Simulator builds are signed ad hoc ("-") and need no Apple account.
+    # Device (Release) signing comes from Config/*.release.xcconfig, which
+    # .github/workflows/release.yml fills in from your certificate and profiles.
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
     "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
@@ -41,6 +42,9 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocationWhenInUseUsageDescription: Widget Studio uses your location to show local weather in your widgets.
+        ITSAppUsesNonExemptEncryption: false
+    configFiles:
+      Release: Config/App.release.xcconfig
     entitlements:
       path: App/WidgetStudio.entitlements
       properties:
@@ -68,6 +72,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         NSWidgetWantsLocation: true
         NSLocationWhenInUseUsageDescription: Widget Studio uses your location to show local weather in your widgets.
+    configFiles:
+      Release: Config/Widgets.release.xcconfig
     entitlements:
       path: WidgetsExtension/WidgetStudioWidgets.entitlements
       properties:

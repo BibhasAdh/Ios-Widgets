@@ -1,0 +1,82 @@
+name: Build IPA (unsigned, for personal sideloading)
+
+# No secrets needed. Produces WidgetStudio.ipa to install with Sideloadly
+# (or a similar tool) using your own Apple ID, which signs it on install.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen and generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for iPhone (no signing)
+        run: |
+          mkdir -p build
+          set +e
+          xcodebuild build \
+            -project WidgetStudio.xcodeproj \
+            -scheme WidgetStudio \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            > build/build.log 2>&1
+          STATUS=$?
+          grep -E "error:|\*\* BUILD" build/build.log || true
+          if [ $STATUS -ne 0 ]; then tail -n 80 build/build.log; fi
+          exit $STATUS
+
+      - name: Embed entitlements and package IPA
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/WidgetStudio.app"
+          EXT="$APP/PlugIns/WidgetStudioWidgets.appex"
+          test -d "$APP" && test -d "$EXT"
+          # Ad hoc signature carrying the App Group entitlement, so the sideloading
+          # tool knows to keep the App Group the app and widgets share.
+          codesign --force --sign - --entitlements WidgetsExtension/WidgetStudioWidgets.entitlements "$EXT"
+          codesign --force --sign - --entitlements App/WidgetStudio.entitlements "$APP"
+          codesign -d --entitlements - "$APP" || true
+
+          # Make sure the app icon was compiled into the app.
+          if ! /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "$APP/Info.plist"; then
+            echo "::error::App icon is missing from the built app (check App/Resources/Assets.xcassets/AppIcon.appiconset)"
+            exit 1
+          fi
+          test -f "$APP/Assets.car"
+          ls "$APP" | grep -i "AppIcon" || true
+
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          # Icon at the IPA root, shown by sideloading tools.
+          cp App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png build/ipa/iTunesArtwork
+          (cd build/ipa && zip -qry ../WidgetStudio.ipa Payload iTunesArtwork)
+          ls -lh build/WidgetStudio.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WidgetStudio-ipa
+          path: build/WidgetStudio.ipa
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa-build-log
+          path: build/build.log
+          if-no-files-found: ignore

@@ -60,14 +60,75 @@ Tests/               Unit tests and UI screenshot tests
    - **test-results:** the full `xcodebuild.log` and `.xcresult`, if something fails.
    - **WidgetStudio-simulator-app:** the simulator build.
 
-## Putting it on a real iPhone
+## Getting the app on your iPhone (personal use)
 
-Installing on a real device needs code signing. You have two options:
+1. Every push to `main` runs **Build IPA** (`.github/workflows/ipa.yml`). You can also start it from Actions → Build IPA → Run workflow. When it finishes, download the **WidgetStudio-ipa** artifact. It downloads as a zip: unzip it to get `WidgetStudio.ipa`.
+2. Install [Sideloadly](https://sideloadly.io) on your PC, along with the Apple Devices app or iTunes from Microsoft (for the USB drivers).
+3. Plug in your iPhone, drag `WidgetStudio.ipa` into Sideloadly, sign in with the Apple ID of your paid developer account, and click **Start**.
+4. On the iPhone, turn on Developer Mode if asked (Settings → Privacy & Security). Then trust your profile under Settings → General → VPN & Device Management.
 
-- **Apple Developer Program ($99/year):** create the App IDs `com.widgetstudio.app` and `com.widgetstudio.app.widgets`, both with the App Group `group.com.widgetstudio.shared`. Put the certificate and provisioning profiles into GitHub secrets, and a release workflow can build a signed IPA or upload to TestFlight.
-- **Free Apple ID + a sideloading tool** (Sideloadly or AltStore): the app has to be re-signed every 7 days. Re-signing can rename the App Group, which stops the widgets from seeing your themes and photos.
+Because your developer account is paid, the install lasts a year instead of 7 days.
 
-If you use your own bundle IDs, change them in `project.yml`, and change the App Group string in both `project.yml` and `Shared/Support/AppGroup.swift`.
+**If themes or photos don't show up in the widgets**, the re-signing probably renamed the App Group. Use the fully signed route below instead.
+
+## Signed builds (optional: fully signed Ad Hoc IPA)
+
+You only need this if the sideloading route above breaks the App Group. `.github/workflows/release.yml` builds an IPA signed with your Apple Developer account. You do the setup once, all from Windows, at [developer.apple.com/account/resources](https://developer.apple.com/account/resources). The scripts are in `scripts/signing/`.
+
+**1. Register your iPhone**
+- Get its UDID: connect it to the PC, open the Apple Devices app (or iTunes), and click the serial number until the UDID shows.
+- Go to **Devices → +** and add it.
+
+**2. Create the App Group**
+- Go to **Identifiers → + → App Groups**.
+- Use the ID `group.com.widgetstudio.shared`.
+
+**3. Create two App IDs**
+- Go to **Identifiers → + → App IDs → App**.
+- Create `com.widgetstudio.app` (the app) and `com.widgetstudio.app.widgets` (the widgets).
+- On each one, tick **App Groups**, then click **Configure** and select the group from step 2.
+- If Apple says a bundle ID is already taken, pick your own prefix. Then replace `com.widgetstudio.app` everywhere: `project.yml`, `release.yml`, `scripts/signing/3-Profile-ToBase64.ps1`, and the App Group string in `Shared/Support/AppGroup.swift`.
+
+**4. Make the distribution certificate.** In PowerShell, from `scripts\signing`:
+   ```powershell
+   .\1-New-CertificateRequest.ps1 -Email you@example.com
+   ```
+   - Upload `out\WidgetStudio.csr` at **Certificates → + → Apple Distribution**, and download the `.cer`.
+   - Run `.\2-Export-P12.ps1 -CerPath "$HOME\Downloads\distribution.cer"`. It asks for a password and copies the `.p12` as base64.
+
+**5. Create two Ad Hoc provisioning profiles**
+- Go to **Profiles → + → Ad Hoc**.
+- Make one for `com.widgetstudio.app` and one for `com.widgetstudio.app.widgets`. For each, select your certificate and your iPhone.
+- Download both. For each one, run `.\3-Profile-ToBase64.ps1 -Path <file>.mobileprovision`. It tells you which secret it belongs in.
+
+**6. Add the GitHub repository secrets** (Settings → Secrets and variables → Actions):
+
+   | Secret | Value |
+   |---|---|
+   | `BUILD_CERTIFICATE_BASE64` | base64 of the `.p12` (step 4) |
+   | `P12_PASSWORD` | the password you chose in step 4 |
+   | `APP_PROFILE_BASE64` | base64 of the app's profile |
+   | `WIDGET_PROFILE_BASE64` | base64 of the widgets' profile |
+
+**7. Build**
+- Go to **Actions → Release (signed Ad Hoc IPA) → Run workflow**, or push a tag such as `v1.0`.
+- Download the **WidgetStudio-adhoc-ipa** artifact.
+
+**8. Install the IPA on your iPhone.** Use any of these:
+- an IPA install service such as Diawi (upload the IPA, open the link on the iPhone)
+- a Windows tool like 3uTools
+- `ideviceinstaller -i WidgetStudio.ipa` from libimobiledevice
+
+The workflow runs a few checks:
+- It confirms each profile matches its bundle ID.
+- It warns if the profiles lack the App Group.
+- It deletes the temporary keychain afterwards.
+
+`scripts/signing/out/` holds your private key and is in `.gitignore`. Never commit it.
+
+**Adding another iPhone:** register it, then edit both profiles to include it. Download them again and update the two profile secrets.
+
+**Profiles expire after a year.** When they do, regenerate them the same way.
 
 ## Known limits
 
